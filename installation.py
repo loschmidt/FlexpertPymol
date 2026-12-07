@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import re
+import hashlib
 import urllib.request
 import importlib.util
 import importlib.metadata
@@ -76,8 +77,6 @@ class FlexpertInstallWorker(QtCore.QThread):
 
 
 def _check_python_package_installed(pkg_spec: str) -> bool:
-    """Return True if a Python package/module is importable and, for a
-    name==version spec, installed in exactly that version."""
     name = re.split(r'[><=!]', pkg_spec)[0].strip()
     import_name = IMPORT_MAP.get(name, name)
     if importlib.util.find_spec(import_name) is None:
@@ -127,10 +126,6 @@ def check_installation():
 
 
 def download_hf_models():
-    """
-    Pre-flight download of HuggingFace models (ProtT5) without running inference.
-    This triggers the 60GB model download and caches it locally.
-    """
     print("\n[4/4] Pre-downloading HuggingFace models (~60 GB)...")
     print("This may take a long time depending on your connection.")
 
@@ -180,7 +175,6 @@ def install_flexpert():
         
         print("\n" + "=" * 60)
         print("Installation completed successfully!")
-        # print("When running Flexpert for a first time, additional models (60 GB) will be downloaded which may require a lot of time.")
         print("=" * 60)
         return True
 
@@ -236,48 +230,77 @@ def create_cache_directory():
     print("Cache directories created successfully")
 
 
+WEIGHTS_URL = 'https://data.ciirc.cvut.cz/public/projects/2025Flexpert/flexpert-weights/'
+WEIGHTS = {
+    'flexpert_3d_weights.bin': '3cbc7a6bed15e92cc6b5f65b947c3c838e46e5815f7cbd57f54bbc19741558e6',
+    'flexpert_seq_weights.bin': 'ca9ffd974154597e372c30faa728e4c61c5811fc98a148af66d31dfe2b5c0061',
+}
+
+
+def sha256_of_file(path, chunk_size=8 * 1024 * 1024):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(chunk_size), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def download_model_weights(flexpert_dir):
     print("\n[3/4] Downloading Flexpert model weights...")
 
     os.makedirs(weights_path, exist_ok=True)
 
-    weights = {
-        'flexpert_3d_weights.bin': 'https://data.ciirc.cvut.cz/public/projects/2025Flexpert/flexpert-weights/flexpert_3d_weights.bin',
-        'flexpert_seq_weights.bin': 'https://data.ciirc.cvut.cz/public/projects/2025Flexpert/flexpert-weights/flexpert_seq_weights.bin'
-    }
-
-    for filename, url in weights.items():
+    for filename, expected_sha256 in WEIGHTS.items():
+        url = WEIGHTS_URL + filename
         output_path = os.path.join(weights_path, filename)
 
         if os.path.exists(output_path):
-            print(f"Already exists: {filename}")
-            continue
+            print(f"Verifying existing {filename} (SHA-256)...")
+            if sha256_of_file(output_path) == expected_sha256:
+                print(f"Already present and verified: {filename}")
+                continue
+            print(f"Checksum mismatch, removing corrupted {filename}")
+            os.remove(output_path)
 
         print(f"Downloading {filename}...")
         print(f"URL: {url}")
 
+        part_path = output_path + '.part'
         try:
-            download_file_with_progress(url, output_path)
-            print(f"✓ Downloaded: {filename}")
+            actual_sha256 = download_file_with_progress(url, part_path)
+            if actual_sha256 != expected_sha256:
+                raise Exception(f"checksum mismatch (expected {expected_sha256}, got {actual_sha256})")
+            os.replace(part_path, output_path)
+            print(f"✓ Downloaded and verified: {filename}")
         except Exception as e:
+            if os.path.exists(part_path):
+                os.remove(part_path)
             print(f"Failed to download {filename}: {str(e)}")
             raise Exception(f"Failed to download {filename}: {str(e)}")
 
     print("Model weights downloaded successfully")
 
 
-def download_file_with_progress(url, output_path):
-    last_percent = {'value': -1}
-
-    def reporthook(count, block_size, total_size):
-        if total_size > 0:
-            percent = int(count * block_size * 100 / total_size)
-            if percent > last_percent['value']:
-                last_percent['value'] = percent
-                print(f"\rProgress: {percent}%", end="", flush=True)
-
-    urllib.request.urlretrieve(url, output_path, reporthook)
+def download_file_with_progress(url, output_path, chunk_size=1024 * 1024):
+    """Download url to output_path and return the SHA-256 of the received bytes."""
+    digest = hashlib.sha256()
+    last_percent = -1
+    received = 0
+    with urllib.request.urlopen(url) as response, open(output_path, 'wb') as out:
+        total_size = int(response.headers.get('Content-Length') or 0)
+        for chunk in iter(lambda: response.read(chunk_size), b''):
+            out.write(chunk)
+            digest.update(chunk)
+            received += len(chunk)
+            if total_size > 0:
+                percent = int(received * 100 / total_size)
+                if percent > last_percent:
+                    last_percent = percent
+                    print(f"\rProgress: {percent}%", end="", flush=True)
     print()
+    if total_size > 0 and received != total_size:
+        raise Exception(f"incomplete download ({received} of {total_size} bytes)")
+    return digest.hexdigest()
 
 
 def prompt_installation_gui():
