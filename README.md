@@ -35,7 +35,7 @@ git clone https://github.com/loschmidt/FlexpertPymol.git ~/.pymol/startup/Flexpe
 
 ### Option 2: Install from Plugin Manager
 
-Download the `.tar.gz` archive from **(TODO: link)** and install it via:
+Download the `.tar.gz` archive from [GitHub](https://codeload.github.com/loschmidt/FlexpertPymol/zip/refs/heads/main) and install it via:
 
 `Plugin → Plugin Manager → Install New Plugin → Choose File...`
 
