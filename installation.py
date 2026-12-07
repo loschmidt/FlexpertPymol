@@ -269,7 +269,7 @@ def download_file_with_progress(url, output_path):
 def prompt_installation_gui():
 
     msg = QtWidgets.QMessageBox()
-    msg.setIcon(QtWidgets.QMessageBox.Question)
+    msg.setIcon(QtWidgets.QMessageBox.Icon.Question)
     msg.setWindowTitle("Flexpert Setup Required")
     msg.setText("Flexpert plugin requires installation of dependencies and model weights.")
     msg.setInformativeText("This will:\n"
@@ -277,9 +277,9 @@ def prompt_installation_gui():
                            "2. Create cache directories\n"
                            "3. Download model weights\n\n"
                            "Would you like to install now?")
-    msg.setStandardButtons(QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
+    msg.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No)
 
-    return msg.exec_() == QtWidgets.QMessageBox.Yes
+    return msg.exec() == QtWidgets.QMessageBox.StandardButton.Yes
 
 
 def check_and_install():

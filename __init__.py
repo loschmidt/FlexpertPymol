@@ -1,6 +1,6 @@
 from pymol import cmd
 from pymol.plugins import addmenuitemqt
-from pymol.Qt import QtWidgets
+from pymol.Qt import QtWidgets, QtCore
 import os
 
 from .prediction_async import PredictionWorker
@@ -40,7 +40,7 @@ def flexpert_predict_gui():
     )
     progress_dialog.setWindowTitle("Flexpert Prediction")
     progress_dialog.setMinimumWidth(400)
-    progress_dialog.setWindowModality(2)  # Qt.WindowModal
+    progress_dialog.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
     progress_dialog.show()
 
     # Create and start worker
