@@ -73,24 +73,22 @@ def predict_single_chain(chain_id, color_palette):
 
         print(f"Read {len(output_text)} bytes from result file")
 
-        predictions = parse_flexpert_output(output_text, selection, chain_id)
+        predictions = parse_flexpert_output(output_text, tmp_pdb_path, chain_id)
 
         if not predictions:
             raise Exception("No predictions parsed from Flexpert output")
 
         print(f"Applying {len(predictions)} predictions to chain {chain_id}...")
-        for res_id, value in predictions.items():
-            chain, res_num = res_id.split('/')
-            cmd.alter(
-                f"chain {chain} and resi {res_num}",
-                f"b={value}"
-            )
+        cmd.alter(
+            f"chain {chain_id} and (not hetatm or resn MSE)",
+            "b = flexpert_values.get(resi, b)",
+            space={'flexpert_values': predictions}
+        )
 
         values = list(predictions.values())
         predicted_min = min(values)
         predicted_max = max(values)
-        quantiles = statistics.quantiles(values, n=10)
-        scale_max = quantiles[9]
+        scale_max = statistics.quantiles(values, n=10)[-1] if len(values) > 1 else predicted_max
         scale_min = 0
         cmd.spectrum("b", color_palette, f"chain {chain_id}", minimum=scale_min, maximum=scale_max)
 
@@ -110,41 +108,52 @@ def predict_single_chain(chain_id, color_palette):
         #     os.remove(tmp_result_path)
 
 
-def parse_flexpert_output(output_text, selection, current_chain):
-    predictions = {}
-    for line in output_text.strip().split('\n'):
-        line = line.strip()
-
-        if line.startswith('>'):
-            parts = line[1:].split('_')
-            if len(parts) >= 2:
-                current_chain = parts[-1]
-            continue
-
-        if ',' in line:
-            values_str = line.replace(' ', '')
-            values = [float(v.strip()) for v in values_str.split(',') if v.strip()]
-
-            if not values:
+def flexpert_residue_positions(pdb_path, chain_id):
+    """Residue IDs in the order Flexpert numbers its positions (mirrors
+    parse_PDB_biounits in Flexpert/data/scripts/data_utils.py): ATOM records
+    plus MSE, one position per residue number from first to last, gaps as None,
+    insertion codes as extra positions sorted by code with '_' for none."""
+    residues = {}
+    with open(pdb_path, encoding='utf-8') as f:
+        for line in f:
+            if line[:6] == "HETATM" and line[17:20] == "MSE":
+                line = "ATOM  " + line[6:]
+            if line[:4] != "ATOM":
                 continue
+            if line[21:22] not in (chain_id, ' '):
+                continue
+            resi = line[22:27].strip()
+            if resi[-1].isalpha():
+                number, code = int(resi[:-1]), resi[-1]
+            else:
+                number, code = int(resi), "_"
+            residues.setdefault(number, {}).setdefault(code, resi)
 
-            stored_resi = []
-            cmd.iterate(
-                f"{selection} and name CA",
-                "stored_resi.append(resi)",
-                space={'stored_resi': stored_resi}
-            )
+    if not residues:
+        return []
 
-            residue_numbers = sorted(set(stored_resi), key=lambda x: int(x))
-
-            if len(values) != len(residue_numbers):
-                print(f"Warning: Chain {current_chain} has {len(residue_numbers)} residues "
-                      f"but got {len(values)} predictions")
-
-            for i, value in enumerate(values):
-                if i < len(residue_numbers):
-                    res_num = residue_numbers[i]
-                    predictions[f"{current_chain}/{res_num}"] = value
-    return predictions
+    positions = []
+    for number in range(min(residues), max(residues) + 1):
+        if number in residues:
+            positions.extend(residues[number][code] for code in sorted(residues[number]))
+        else:
+            positions.append(None)
+    return positions
 
 
+def parse_flexpert_output(output_text, pdb_path, chain_id):
+    values = []
+    for line in output_text.splitlines():
+        line = line.strip()
+        if not line or line.startswith('>'):
+            continue
+        values.extend(float(v) for v in line.split(',') if v.strip())
+
+    positions = flexpert_residue_positions(pdb_path, chain_id)
+
+    if len(values) != len(positions):
+        raise Exception(
+            f"Chain {chain_id}: Flexpert returned {len(values)} values but the structure "
+            f"has {len(positions)} positions; cannot map predictions to residues")
+
+    return {resi: value for resi, value in zip(positions, values) if resi is not None}
