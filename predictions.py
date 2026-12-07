@@ -12,7 +12,17 @@ cache_path = os.path.join(PLUGIN_DIR, 'Flexpert', 'cache')
 models_path = os.path.join(cache_path, 'models')
 weights_path = os.path.join(models_path, 'weights')
 
-def predict_single_chain(chain_id, color_palette):
+MODALITIES = ('3D', 'SEQ')
+
+
+def normalize_modality(modality):
+    value = str(modality).strip().upper()
+    if value not in MODALITIES:
+        raise ValueError(f"Unknown modality '{modality}', use one of: {', '.join(MODALITIES)}")
+    return value
+
+def predict_single_chain(chain_id, color_palette, modality='3D'):
+    modality = normalize_modality(modality)
 
     # Create temporary PDB file
     tmp_dir = tempfile.gettempdir()
@@ -41,7 +51,7 @@ def predict_single_chain(chain_id, color_palette):
         flexpert_command = [
             sys.executable, flexpert_script,
             '--input_file', tmp_pdb_path,
-            '--modality', '3D',
+            '--modality', modality,
             '--chain', chain_id,
             '--output_file', tmp_result_path]
 
@@ -102,17 +112,13 @@ def predict_single_chain(chain_id, color_palette):
 
     finally:
         pass
-        # if os.path.exists(tmp_pdb_path):
-        #     os.remove(tmp_pdb_path)
-        # if os.path.exists(tmp_result_path):
-        #     os.remove(tmp_result_path)
+        if os.path.exists(tmp_pdb_path):
+             os.remove(tmp_pdb_path)
+        if os.path.exists(tmp_result_path):
+             os.remove(tmp_result_path)
 
 
 def flexpert_residue_positions(pdb_path, chain_id):
-    """Residue IDs in the order Flexpert numbers its positions (mirrors
-    parse_PDB_biounits in Flexpert/data/scripts/data_utils.py): ATOM records
-    plus MSE, one position per residue number from first to last, gaps as None,
-    insertion codes as extra positions sorted by code with '_' for none."""
     residues = {}
     with open(pdb_path, encoding='utf-8') as f:
         for line in f:
@@ -153,7 +159,6 @@ def parse_flexpert_output(output_text, pdb_path, chain_id):
 
     if len(values) != len(positions):
         raise Exception(
-            f"Chain {chain_id}: Flexpert returned {len(values)} values but the structure "
-            f"has {len(positions)} positions; cannot map predictions to residues")
+            f"Chain {chain_id}: Flexpert returned {len(values)} values but the structure has {len(positions)} positions; cannot map predictions to residues")
 
     return {resi: value for resi, value in zip(positions, values) if resi is not None}

@@ -67,16 +67,18 @@ Once installed, Flexpert can be used in two ways:
 **Console command:**
 
 ```
-flexpert_predict <selection>,[colour_scheme]
+flexpert_predict <selection>,[colour_scheme],[modality]
 ```
 
-Defaults: `selection = all`, `colour_scheme = blue_white_red`. Running `flexpert_predict` alone uses both default values.
+Defaults: `selection = all`, `colour_scheme = blue_white_red`, `modality = 3D`. Running `flexpert_predict` alone uses all default values.
+
+`modality` selects the model: `3D` (Flexpert-3D, uses the structure) or `SEQ` (Flexpert-Seq, uses the sequence only). Example: `flexpert_predict chain A, blue_white_red, SEQ` or `flexpert_predict chain A, modality=SEQ`.
 
 **GUI:**
 
 `Plugin → Flexpert Prediction`
 
-Please note, GUI does not currently offer the option to specify colour palette.
+The dialog asks for the selection, the modality (3D or SEQ) and the colour palette. The palette list offers common PyMOL palettes; any other PyMOL palette name, or at least two colour names (e.g. `blue white red`), can be typed in.
 ## Model Weights
 
 Flexpert requires two model weight files, downloaded automatically during installation from the project data server:
