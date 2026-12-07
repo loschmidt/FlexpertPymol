@@ -1,18 +1,53 @@
-import prody
-from prody import ANM, GNM
-from prody.dynamics.analysis import calcSqFlucts
 import numpy as np
-from biotite.structure.io.pdb import PDBFile
-import pdb
 import os
 import json
 from tqdm import tqdm
 import yaml
 
+ENM_ZERO = 1e-6
+
+
+def enm_sq_flucts(coords, enm_type='ANM', cutoff=16., gamma=1.):
+    """NumPy port of ProDy 2.4 ANM.buildHessian / GNM.buildKirchhoff +
+    calcModes(3N-6) + calcSqFlucts: square fluctuations over all modes with
+    eigenvalue >= 1e-6 (ProDy's ZERO), at most 3N-6 of them, each weighted
+    by 1/eigenvalue."""
+    n_atoms = len(coords)
+    if 3 * n_atoms - 6 <= 0:
+        raise ValueError("ENM needs at least 3 residues")
+    diff = coords[None, :, :] - coords[:, None, :]
+    dist2 = (diff ** 2).sum(axis=-1)
+    contact = dist2 <= cutoff * cutoff
+    np.fill_diagonal(contact, False)
+
+    if enm_type == 'GNM':
+        matrix = -gamma * contact.astype(float)
+        np.fill_diagonal(matrix, gamma * contact.sum(axis=1))
+    elif enm_type == 'ANM':
+        safe_dist2 = np.where(contact, dist2, 1.0)
+        blocks = -gamma * diff[:, :, :, None] * diff[:, :, None, :] / safe_dist2[:, :, None, None]
+        blocks[~contact] = 0.0
+        blocks[np.arange(n_atoms), np.arange(n_atoms)] = -blocks.sum(axis=1)
+        matrix = blocks.transpose(0, 2, 1, 3).reshape(3 * n_atoms, 3 * n_atoms)
+    else:
+        raise ValueError("enm_type must be 'ANM' or 'GNM'")
+
+    values, vectors = np.linalg.eigh(matrix)
+    n_zeros = int((values < ENM_ZERO).sum())
+    modes = slice(n_zeros, n_zeros + 3 * n_atoms - 6)
+    sq = (vectors[:, modes] ** 2) @ (1.0 / values[modes])
+    if enm_type == 'ANM':
+        sq = sq.reshape(n_atoms, 3).sum(axis=1)
+    return sq
+
+
 def get_fluctuation_for_pdbfile(pdb_name, pdb_path, chain = None, enm_type = 'ANM'): 
     if enm_type not in ('ANM', 'GNM'):
         raise ValueError("enm_type must be 'ANM' or 'GNM'")
-    
+    import prody
+    from prody import ANM, GNM
+    from prody.dynamics.analysis import calcSqFlucts
+
     if not chain:
         prodypdb = prody.parsePDB(pdb_path)
     else:
@@ -43,24 +78,10 @@ def get_fluctuation_for_json_dict(dict, chain = None, enm_type = 'ANM'):
                 coords.append(atoms)  # array documentation to improve
                 elements.append(atom_name)
     
-    prody_molecule = prody.AtomGroup()
-    prody_molecule.setCoords(coords)
-    prody_molecule.setElements(elements)
-
-    calphas = prody_molecule#prody_molecule.select("ca")
-    if enm_type == 'GNM':
-        enm = GNM('gnm')
-        enm.buildKirchhoff(calphas, cutoff=16., gamma=1.)
-    elif enm_type == 'ANM':
-        enm = ANM('anm')
-        enm.buildHessian(calphas, cutoff=16.)
-    
     try:
-        enm.calcModes(3*len(calphas)-6)
-        sq_flucts = calcSqFlucts(enm)
-        flucts = np.sqrt(sq_flucts)
-    except:
-        flucts = [np.nan for _ in range(len(calphas))]
+        flucts = np.sqrt(enm_sq_flucts(np.asarray(coords, dtype=float), enm_type=enm_type, cutoff=16., gamma=1.))
+    except Exception:
+        flucts = [np.nan for _ in range(len(coords))]
     
     padded_flucts = []
     _padded_idcs_counter = 0

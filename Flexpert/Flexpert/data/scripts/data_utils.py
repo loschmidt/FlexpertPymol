@@ -8,9 +8,6 @@ import multiprocessing
 import tqdm
 import shutil
 SENTINEL = 1
-import biotite.structure as struc
-import biotite.application.dssp as dssp
-import biotite.structure.io.pdb.file as file
 
 
 def parse_PDB_biounits(x, sse,ssedssp,atoms=['N', 'CA', 'C'], chain=None):
@@ -177,13 +174,7 @@ def parse_PDB(path_to_pdb,name, input_chain_list=None):
 
         for letter in chain_alphabet:
 
-            PDBFile = file.PDBFile.read(biounit)
-            array_stack = PDBFile.get_structure(altloc="all")
-            
-            chain_atoms = array_stack[0][array_stack[0].chain_id == letter]
-            sse1 = struc.annotate_sse(chain_atoms).tolist()
-            if len(sse1)==0:
-                sse1 = struc.annotate_sse(array_stack[0]).tolist()
+            sse1 = [] #secondary structure is not used by parse_PDB_biounits; biotite annotation dropped
             #ssedssp1 = dssp.DsspApp.annotate_sse(array_stack).tolist()
             ssedssp1 = [] #not annotating dssp for now
 

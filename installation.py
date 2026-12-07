@@ -8,6 +8,7 @@ import sys
 import re
 import urllib.request
 import importlib.util
+import importlib.metadata
 from pymol import cmd
 
 from pymol.Qt import QtWidgets
@@ -16,11 +17,16 @@ from pymol.Qt import QtCore
 from .predictions import weights_path, cache_path, flexpert_script, flexpert_path, predict_single_chain
 
 
+# Pins must match the python_version markers in Flexpert/Flexpert/requirements.txt
+if sys.version_info >= (3, 13):
+    TORCH_PIN, TRANSFORMERS_PIN = "torch==2.9.1", "transformers==4.57.6"
+else:
+    TORCH_PIN, TRANSFORMERS_PIN = "torch==2.4.1", "transformers==4.46.3"
+
 # List of required Python modules/packages for Flexpert
 # (fill this with the actual top-level module names from your requirements)
 REQUIRED_PACKAGES = [
     "Bio",
-    "biotite",
     "datasets",
     "matplotlib",
     "numpy",
@@ -30,11 +36,10 @@ REQUIRED_PACKAGES = [
     "requests",
     "sklearn",
     "scipy",
-    "torch",
+    TORCH_PIN,
     "tqdm",
-    "transformers==4.46.3",
+    TRANSFORMERS_PIN,
     "sentencepiece",
-    "prody",
     "evaluate",
     "Pillow",
     "tiktoken",
@@ -71,10 +76,19 @@ class FlexpertInstallWorker(QtCore.QThread):
 
 
 def _check_python_package_installed(pkg_spec: str) -> bool:
-    """Return True if a Python package/module is importable."""
+    """Return True if a Python package/module is importable and, for a
+    name==version spec, installed in exactly that version."""
     name = re.split(r'[><=!]', pkg_spec)[0].strip()
     import_name = IMPORT_MAP.get(name, name)
-    return importlib.util.find_spec(import_name) is not None
+    if importlib.util.find_spec(import_name) is None:
+        return False
+    if '==' in pkg_spec:
+        wanted = pkg_spec.split('==', 1)[1].strip()
+        try:
+            return importlib.metadata.version(name).split("+")[0] == wanted
+        except importlib.metadata.PackageNotFoundError:
+            return False
+    return True
 
 
 def check_installation():
