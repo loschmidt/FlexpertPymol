@@ -1,5 +1,6 @@
 from pymol import cmd
 import subprocess
+import sys
 import tempfile
 import os
 import statistics
@@ -34,9 +35,11 @@ def predict_single_chain(chain_id, color_palette):
         env['HF_DATASETS_CACHE'] = os.path.join(hf_home, 'datasets')
         env['XDG_CACHE_HOME'] = hf_home
         env['MODEL_HOME'] = os.path.join(hf_home, 'models')
+        env['PYTHONUTF8'] = '1'
+        env['PYTHONIOENCODING'] = 'utf-8'
 
         flexpert_command = [
-            'python3', flexpert_script,
+            sys.executable, flexpert_script,
             '--input_file', tmp_pdb_path,
             '--modality', '3D',
             '--chain', chain_id,
@@ -50,6 +53,8 @@ def predict_single_chain(chain_id, color_palette):
         result = subprocess.run(flexpert_command,
             capture_output=True,
             text=True,
+            encoding='utf-8',
+            errors='replace',
             timeout=300,
             env=env,
             cwd=PLUGIN_DIR
@@ -63,7 +68,7 @@ def predict_single_chain(chain_id, color_palette):
             print(result.stderr)
             raise Exception(f"Flexpert failed with error:\n{result.stderr}")
 
-        with open(tmp_result_path, 'r') as f:
+        with open(tmp_result_path, 'r', encoding='utf-8') as f:
             output_text = f.read()
 
         print(f"Read {len(output_text)} bytes from result file")

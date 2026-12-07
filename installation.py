@@ -36,7 +36,7 @@ REQUIRED_PACKAGES = [
     "sentencepiece",
     "prody",
     "evaluate",
-    "Pillow==9.1.0",
+    "Pillow",
     "tiktoken",
     "protobuf"
 ]
