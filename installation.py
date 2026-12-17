@@ -48,7 +48,8 @@ REQUIRED_PACKAGES = [
 ]
 
 IMPORT_MAP = {
-    "Pillow": "PIaL"
+    "Pillow": "PIL",
+    "protobuf": "google.protobuf",
 }
 
 
@@ -79,7 +80,10 @@ class FlexpertInstallWorker(QtCore.QThread):
 def _check_python_package_installed(pkg_spec: str) -> bool:
     name = re.split(r'[><=!]', pkg_spec)[0].strip()
     import_name = IMPORT_MAP.get(name, name)
-    if importlib.util.find_spec(import_name) is None:
+    try:
+        if importlib.util.find_spec(import_name) is None:
+            return False
+    except ModuleNotFoundError:
         return False
     if '==' in pkg_spec:
         wanted = pkg_spec.split('==', 1)[1].strip()
